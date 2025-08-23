@@ -1,0 +1,73 @@
+# Для максимальной отказоустойчивости нужно максимально распределние между зонами, а
+# так как известно, что 4 пода справляются с пиковой нагрузкой и у нас 3 зоны, то установлю 
+# минимальное количество подов в качестве 1-ой штуки и при масштабировании поды будут распределяться
+# между зонами, это решение как баланс отказоустойчивости и экономии ресурсов.
+# Источник: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/ 
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-app
+  namespace: web-app
+  labels:
+    app: web-app
+spec:
+  replicas: 1 # количество реплик
+  selector:
+    matchLabels:
+      app: web-app
+  template:
+    metadata:
+      labels:
+        app: web-app
+    spec:
+      # равномерное распределение Pods по зонам, для повышения отказоустойчивости.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: web-app
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: web-app
+      containers:
+        - name: web-app
+          image: myregistry.example.com/my-web-app:latest   # image веб-приложения
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+        # так как необходимо минимальное потребление ресурсов, то логично что нужно задать лимиты, загуглив задам их
+          resources:
+            requests: 
+              cpu: "100m" # в дальнейшем потребление приложения равняется 0.1 СPU, поэтому установим значение 100m 
+              memory: "128Mi"
+            # в начале работы указано что приложению требуется больше ресурсов, поэтому увеличим лимиты
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          # также указано что приложение требует время для инициальзиции, поэтому скорее всего нужно задать время 
+          # ожидания, загуглив https://habr.com/ru/companies/piter/articles/842836/
+          # укажем readinessProbe, что pod не попадёт в Endpoints пока не готов в течении 5-10 секунд
+          readinessProbe: 
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 10
+            initialDelaySeconds: 5
+            failureThreshold: 3
+            timeoutSeconds: 3
+          # также укажем livenessProbe перезапустит "зависший" контейнер в случае сбоя, что также важно для 
+          # отказоустойчивости
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+            timeoutSeconds: 3

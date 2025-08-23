@@ -1,0 +1,54 @@
+# Обычно когда много разынх приложений в кластере, не очень удобно следить за состоянием подов, поэтому я создаю
+# отдельные namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: web-app
+  labels:
+    purpose: production
+---
+# Для "хотим максимально отказоустойчивый deployment"
+# Буду использовать ClusterIP для внутреннего распределения нагрузки между подами, 
+# внешний доступ будет через Ingress
+# Выбрал такой способ, потому что его рекомендовали в книге "Kubernetes в действии" Марко Лукша)
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-app-svc
+  namespace: web-app
+  labels:
+    app: web-app
+spec:
+  type: ClusterIP
+  selector:
+    app: web-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-app-ingress
+  namespace: web-app
+  labels:
+    app: web-app
+  annotations:
+    kubernetes.io/ingress.class: "nginx" # используем nginx ingress controller, заранее установить/настроить
+spec:
+  tls:
+    - hosts:
+        - example.com
+      secretName: web-app-tls  # секрет с TLS-сертификатом, чтобы веб-приложение было доступно по https
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web-app-svc
+                port:
+                  number: 80
